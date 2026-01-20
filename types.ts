@@ -1,0 +1,1 @@
+// This file is no longer used. Types are inferred in the single-file application.

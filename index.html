@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>معرض الأعمال الشخصي</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@300;400;600;700;900&display=swap" rel="stylesheet">
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- React Router -->
+    <script src="https://unpkg.com/history@5.3.0/umd/history.production.min.js"></script>
+    <script src="https://unpkg.com/react-router@6.3.0/umd/react-router.production.min.js"></script>
+    <script src="https://unpkg.com/react-router-dom@6.3.0/umd/react-router-dom.production.min.js"></script>
+    
+    <!-- Babel -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        body { font-family: 'Cairo', sans-serif; }
+        .fade-in { animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #4f46e5; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #4338ca; }
+    </style>
+
+    <!-- DATA SCRIPT: Stores the initial state -->
+    <script id="initial-data">
+        window.SITE_DATA = {
+            projects: [],
+            messages: [],
+            content: {
+                heroTitle: "مرحباً، أنا مطور برمجيات",
+                heroSubtitle: "أحول الأفكار إلى واقع رقمي باستخدام أحدث التقنيات",
+                aboutText: "أنا مهندس برمجيات شغوف ببناء تطبيقات الويب الحديثة.",
+                contactEmail: "contact@example.com",
+                contactPhone: "+966 50 000 0000"
+            },
+            githubConfig: {
+                owner: "",
+                repo: "",
+                token: "" // Note: Storing token in HTML is risky if repo is public private. Prefer LocalStorage for token.
+            }
+        };
+    </script>
+<script type="importmap">
+{
+  "imports": {
+    "vite": "https://esm.sh/vite@^7.3.1",
+    "@vitejs/plugin-react": "https://esm.sh/@vitejs/plugin-react@^5.1.2"
+  }
+}
+</script>
+<link rel="stylesheet" href="/index.css">
+</head>
+<body class="bg-gray-50 text-gray-900 overflow-x-hidden">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+        const { HashRouter, Routes, Route, Link, Navigate } = ReactRouterDOM;
+
+        // --- Utils ---
+        // Helper to encode UTF-8 strings to Base64 (for GitHub API)
+        const utf8_to_b64 = (str) => {
+            return window.btoa(unescape(encodeURIComponent(str)));
+        };
+
+        const Icon = ({ name, size = 24, className = "", onClick }) => {
+            const iconRef = useRef(null);
+            useEffect(() => {
+                if (iconRef.current && window.lucide && window.lucide.icons && window.lucide.icons[name]) {
+                    const iconDef = window.lucide.icons[name];
+                    const svg = window.lucide.createElement(iconDef);
+                    svg.setAttribute('width', size);
+                    svg.setAttribute('height', size);
+                    iconRef.current.innerHTML = '';
+                    iconRef.current.appendChild(svg);
+                }
+            }, [name, size]);
+            return <span ref={iconRef} onClick={onClick} className={`inline-flex items-center justify-center ${onClick ? 'cursor-pointer' : ''} ${className}`} />;
+        };
+
+        // --- Components ---
+
+        const ProjectCard = ({ project, onClick }) => (
+            <div onClick={onClick} className="bg-white rounded-xl shadow-md hover:shadow-xl transition duration-300 overflow-hidden cursor-pointer border border-gray-100 group h-full flex flex-col">
+                <div className="h-48 bg-gray-200 relative overflow-hidden">
+                    {project.images && project.images.length > 0 ? (
+                        <img src={project.images[0]} alt={project.title} className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" />
+                    ) : (
+                        <div className="flex items-center justify-center h-full text-gray-400"><Icon name="Image" size={40} /></div>
+                    )}
+                </div>
+                <div className="p-5 flex-1 flex flex-col">
+                    <h3 className="text-xl font-bold text-gray-800 mb-2">{project.title}</h3>
+                    <div className="flex flex-wrap gap-2 mb-3">
+                        {project.techStack.slice(0, 3).map((t, i) => <span key={i} className="text-xs bg-indigo-50 text-indigo-600 px-2 py-1 rounded">{t}</span>)}
+                    </div>
+                    <p className="text-gray-500 text-sm line-clamp-3 mb-4">{project.description}</p>
+                    <div className="mt-auto text-indigo-600 text-sm font-bold flex items-center gap-1">المزيد <Icon name="ChevronLeft" size={16} /></div>
+                </div>
+            </div>
+        );
+
+        const ProjectModal = ({ project, onClose }) => {
+            if (!project) return null;
+            const [imgIdx, setImgIdx] = useState(0);
+            
+            return (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm fade-in" onClick={onClose}>
+                    <div className="bg-white w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl shadow-2xl relative flex flex-col md:flex-row" onClick={e => e.stopPropagation()}>
+                        <button onClick={onClose} className="absolute top-4 left-4 z-10 bg-black/10 hover:bg-black/20 p-2 rounded-full"><Icon name="X" /></button>
+                        <div className="md:w-1/2 bg-gray-100 relative h-64 md:h-auto min-h-[300px] flex items-center justify-center bg-black">
+                            {project.images?.length > 0 ? (
+                                <>
+                                    <img src={project.images[imgIdx]} className="max-w-full max-h-full object-contain" />
+                                    {project.images.length > 1 && (
+                                        <div className="absolute bottom-4 flex gap-2 z-20">
+                                            {project.images.map((_, i) => (
+                                                <button key={i} onClick={() => setImgIdx(i)} className={`w-2 h-2 rounded-full ${i === imgIdx ? 'bg-white' : 'bg-white/50'}`} />
+                                            ))}
+                                        </div>
+                                    )}
+                                </>
+                            ) : <span className="text-white">لا توجد صور</span>}
+                        </div>
+                        <div className="md:w-1/2 p-8">
+                            <h2 className="text-3xl font-bold mb-4">{project.title}</h2>
+                            <div className="flex flex-wrap gap-2 mb-6">
+                                {project.techStack.map((t, i) => <span key={i} className="bg-indigo-100 text-indigo-800 px-3 py-1 rounded-full text-sm font-bold">{t}</span>)}
+                            </div>
+                            <p className="text-gray-600 leading-relaxed mb-6 whitespace-pre-wrap">{project.description}</p>
+                            {project.demoLink && (
+                                <a href={project.demoLink} target="_blank" className="inline-flex items-center gap-2 bg-indigo-600 text-white px-6 py-3 rounded-xl hover:bg-indigo-700 transition">
+                                    زيارة المشروع <Icon name="ExternalLink" size={18} />
+                                </a>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const PublicView = ({ data, onSendMessage }) => {
+            const [selectedProject, setSelectedProject] = useState(null);
+            const [form, setForm] = useState({ name: '', email: '', content: '' });
+            const [sent, setSent] = useState(false);
+
+            const send = (e) => {
+                e.preventDefault();
+                onSendMessage(form);
+                setSent(true);
+                setForm({ name: '', email: '', content: '' });
+                setTimeout(() => setSent(false), 3000);
+            };
+
+            const scrollTo = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+
+            return (
+                <div className="min-h-screen pb-20">
+                    <header className="bg-indigo-900 text-white pt-24 pb-20 px-6 rounded-b-[3rem] text-center shadow-2xl relative overflow-hidden">
+                        <div className="relative z-10 max-w-4xl mx-auto">
+                            <h1 className="text-4xl md:text-6xl font-black mb-6 leading-tight">{data.content.heroTitle}</h1>
+                            <p className="text-xl text-indigo-200 mb-10 max-w-2xl mx-auto">{data.content.heroSubtitle}</p>
+                            <div className="flex justify-center gap-4 flex-wrap">
+                                <button onClick={() => scrollTo('contact')} className="bg-white text-indigo-900 px-8 py-3 rounded-full font-bold hover:bg-gray-100 transition shadow-lg">تواصل معي</button>
+                                <button onClick={() => scrollTo('portfolio')} className="bg-indigo-800 border border-indigo-500 text-white px-8 py-3 rounded-full font-bold hover:bg-indigo-700 transition shadow-lg">أعمالي</button>
+                            </div>
+                        </div>
+                    </header>
+
+                    <section id="about" className="py-20 px-6 text-center">
+                        <h2 className="text-3xl font-bold mb-8 text-indigo-900">من أنا</h2>
+                        <p className="text-xl text-gray-600 max-w-3xl mx-auto leading-loose whitespace-pre-wrap">{data.content.aboutText}</p>
+                    </section>
+
+                    <section id="portfolio" className="py-20 px-6 bg-white">
+                        <div className="max-w-6xl mx-auto">
+                            <h2 className="text-3xl font-bold mb-12 text-center text-indigo-900">أحدث الأعمال</h2>
+                            {data.projects.length === 0 ? (
+                                <p className="text-center text-gray-500">لا توجد مشاريع مضافة بعد.</p>
+                            ) : (
+                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                                    {data.projects.map(p => <ProjectCard key={p.id} project={p} onClick={() => setSelectedProject(p)} />)}
+                                </div>
+                            )}
+                        </div>
+                    </section>
+
+                    <section id="contact" className="py-20 px-6 bg-gray-50">
+                        <div className="max-w-4xl mx-auto bg-white rounded-2xl shadow-xl overflow-hidden flex flex-col md:flex-row">
+                            <div className="md:w-1/3 bg-indigo-900 text-white p-10">
+                                <h3 className="text-2xl font-bold mb-6">اتصل بي</h3>
+                                <div className="space-y-4">
+                                    <div className="flex items-center gap-3"><Icon name="Mail" /> <span className="text-sm dir-ltr">{data.content.contactEmail}</span></div>
+                                    <div className="flex items-center gap-3"><Icon name="Phone" /> <span className="text-sm dir-ltr">{data.content.contactPhone}</span></div>
+                                </div>
+                            </div>
+                            <div className="md:w-2/3 p-10">
+                                <form onSubmit={send} className="space-y-4">
+                                    <input placeholder="الاسم" required className="w-full p-3 border rounded-lg" value={form.name} onChange={e => setForm({...form, name: e.target.value})} />
+                                    <input placeholder="البريد الإلكتروني" required type="email" className="w-full p-3 border rounded-lg" value={form.email} onChange={e => setForm({...form, email: e.target.value})} />
+                                    <textarea placeholder="الرسالة" required rows={4} className="w-full p-3 border rounded-lg" value={form.content} onChange={e => setForm({...form, content: e.target.value})} />
+                                    <button className="w-full bg-indigo-600 text-white py-3 rounded-lg font-bold hover:bg-indigo-700 shadow-md">إرسال</button>
+                                    {sent && <p className="text-green-600 text-center">تم الإرسال بنجاح!</p>}
+                                </form>
+                            </div>
+                        </div>
+                    </section>
+
+                    <footer className="text-center py-8 text-indigo-300 bg-indigo-950">
+                        <p className="mb-2">© {new Date().getFullYear()} جميع الحقوق محفوظة</p>
+                        <Link to="/login" className="text-xs opacity-50 hover:opacity-100 flex items-center justify-center gap-1"><Icon name="Lock" size={12} /> دخول المسؤول</Link>
+                    </footer>
+
+                    <ProjectModal project={selectedProject} onClose={() => setSelectedProject(null)} />
+                </div>
+            );
+        };
+
+        const AdminPanel = ({ data, setData, onLogout, onSaveSite, isSaving }) => {
+            const [tab, setTab] = useState('projects');
+            const [newProj, setNewProj] = useState({ title: '', description: '', techStack: '', images: [], demoLink: '' });
+            const fileInput = useRef();
+
+            // Config State
+            const [config, setConfig] = useState({
+                owner: data.githubConfig?.owner || '',
+                repo: data.githubConfig?.repo || '',
+                token: localStorage.getItem('gh_token') || '' // Load from local storage for security
+            });
+
+            // Persist token changes
+            useEffect(() => {
+                if (config.token) localStorage.setItem('gh_token', config.token);
+                // Also update the main data object, but we prefer not to bake the token into the HTML if possible. 
+                // For simplicity in this "Self-Contained" model, we will use the local storage token when saving.
+                setData(prev => ({
+                    ...prev,
+                    githubConfig: { owner: config.owner, repo: config.repo } 
+                }));
+            }, [config]);
+
+            const addProject = () => {
+                if (!newProj.title) return;
+                const project = {
+                    ...newProj,
+                    id: Date.now(),
+                    techStack: newProj.techStack.split(',').map(s => s.trim()).filter(Boolean)
+                };
+                setData(prev => ({ ...prev, projects: [project, ...prev.projects] }));
+                setNewProj({ title: '', description: '', techStack: '', images: [], demoLink: '' });
+                alert('تمت إضافة المشروع للقائمة. اضغط على "حفظ التغييرات" لتحديث الموقع.');
+            };
+
+            const handleImg = (e) => {
+                if (e.target.files) {
+                    Array.from(e.target.files).forEach(file => {
+                        const reader = new FileReader();
+                        reader.onload = (ev) => setNewProj(prev => ({ ...prev, images: [...prev.images, ev.target.result] }));
+                        reader.readAsDataURL(file);
+                    });
+                }
+            };
+
+            const deleteProj = (id) => {
+                if(confirm('هل أنت متأكد من حذف هذا المشروع؟')) setData(prev => ({ ...prev, projects: prev.projects.filter(p => p.id !== id) }));
+            };
+
+            return (
+                <div className="min-h-screen bg-gray-100 flex flex-col md:flex-row">
+                    <aside className="bg-slate-900 text-white w-full md:w-64 p-6 flex flex-col gap-2 shrink-0">
+                        <div className="mb-6">
+                            <h2 className="text-2xl font-bold">لوحة التحكم</h2>
+                            <p className="text-xs text-slate-400 mt-1">نسخة GitHub Pages</p>
+                        </div>
+                        <button onClick={() => setTab('projects')} className={`p-3 rounded-lg text-right flex items-center gap-2 transition ${tab === 'projects' ? 'bg-indigo-600' : 'hover:bg-slate-800'}`}><Icon name="LayoutGrid" size={18} /> المشاريع</button>
+                        <button onClick={() => setTab('content')} className={`p-3 rounded-lg text-right flex items-center gap-2 transition ${tab === 'content' ? 'bg-indigo-600' : 'hover:bg-slate-800'}`}><Icon name="FileText" size={18} /> المحتوى</button>
+                        <button onClick={() => setTab('messages')} className={`p-3 rounded-lg text-right flex items-center gap-2 transition ${tab === 'messages' ? 'bg-indigo-600' : 'hover:bg-slate-800'}`}><Icon name="MessageSquare" size={18} /> الرسائل ({data.messages.length})</button>
+                        <button onClick={() => setTab('settings')} className={`p-3 rounded-lg text-right flex items-center gap-2 transition ${tab === 'settings' ? 'bg-indigo-600' : 'hover:bg-slate-800'}`}><Icon name="Settings" size={18} /> الإعدادات (GitHub)</button>
+                        
+                        <div className="mt-auto pt-6 border-t border-slate-700 flex flex-col gap-2">
+                            <button 
+                                onClick={() => onSaveSite(config.token)} 
+                                disabled={isSaving}
+                                className={`py-3 rounded-lg font-bold flex items-center justify-center gap-2 shadow-lg transition ${isSaving ? 'bg-gray-500 cursor-wait' : 'bg-green-600 hover:bg-green-700 text-white'}`}
+                            >
+                                {isSaving ? <><Icon name="Loader" className="animate-spin" /> جاري الحفظ...</> : <><Icon name="Save" /> حفظ التغييرات</>}
+                            </button>
+                            <Link to="/" className="bg-slate-700 hover:bg-slate-600 text-white py-2 rounded-lg text-center flex items-center justify-center gap-2"><Icon name="Eye" size={16} /> معاينة</Link>
+                            <button onClick={onLogout} className="text-red-400 hover:text-red-300 py-2 text-sm flex items-center justify-center gap-1"><Icon name="LogOut" size={14} /> تسجيل خروج</button>
+                        </div>
+                    </aside>
+                    
+                    <main className="flex-1 p-4 md:p-8 overflow-y-auto h-screen bg-gray-50">
+                        {tab === 'projects' && (
+                            <div className="max-w-4xl mx-auto space-y-6">
+                                <div className="bg-white p-6 rounded-xl shadow border border-gray-100">
+                                    <h3 className="font-bold text-xl mb-4 text-gray-800">إضافة مشروع جديد</h3>
+                                    <div className="grid gap-4">
+                                        <input placeholder="عنوان المشروع" className="border border-gray-300 p-3 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" value={newProj.title} onChange={e => setNewProj({...newProj, title: e.target.value})} />
+                                        <input placeholder="التقنيات (مثال: React, Python, GitHub)" className="border border-gray-300 p-3 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" value={newProj.techStack} onChange={e => setNewProj({...newProj, techStack: e.target.value})} />
+                                        <textarea placeholder="وصف المشروع..." rows={3} className="border border-gray-300 p-3 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" value={newProj.description} onChange={e => setNewProj({...newProj, description: e.target.value})} />
+                                        <input placeholder="رابط المعاينة (https://...)" className="border border-gray-300 p-3 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none dir-ltr" value={newProj.demoLink} onChange={e => setNewProj({...newProj, demoLink: e.target.value})} />
+                                        
+                                        <div className="flex gap-3 flex-wrap items-center">
+                                            {newProj.images.map((src, i) => <img key={i} src={src} className="w-20 h-20 object-cover rounded-lg border" />)}
+                                            <button onClick={() => fileInput.current.click()} className="w-20 h-20 border-2 border-dashed border-gray-300 rounded-lg flex items-center justify-center text-gray-400 hover:text-indigo-600 hover:border-indigo-600 transition"><Icon name="ImagePlus" /></button>
+                                            <input type="file" ref={fileInput} multiple className="hidden" accept="image/*" onChange={handleImg} />
+                                        </div>
+                                        <button onClick={addProject} className="bg-indigo-600 hover:bg-indigo-700 text-white py-3 rounded-lg font-bold transition">إضافة للقائمة</button>
+                                    </div>
+                                </div>
+
+                                <div className="grid gap-4">
+                                    {data.projects.map(p => (
+                                        <div key={p.id} className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex justify-between items-center group hover:shadow-md transition">
+                                            <div className="flex gap-4 items-center">
+                                                {p.images[0] ? <img src={p.images[0]} className="w-16 h-16 rounded-lg object-cover" /> : <div className="w-16 h-16 bg-gray-100 rounded-lg flex items-center justify-center"><Icon name="Image" size={20} className="text-gray-400" /></div>}
+                                                <div>
+                                                    <h4 className="font-bold text-lg text-gray-800">{p.title}</h4>
+                                                    <span className="text-xs text-gray-500 bg-gray-100 px-2 py-1 rounded-full">{p.techStack[0]}</span>
+                                                </div>
+                                            </div>
+                                            <button onClick={() => deleteProj(p.id)} className="text-red-500 hover:bg-red-50 p-3 rounded-full transition"><Icon name="Trash2" size={20} /></button>
+                                        </div>
+                                    ))}
+                                    {data.projects.length === 0 && <p className="text-center text-gray-400 py-10">لا توجد مشاريع حتى الآن</p>}
+                                </div>
+                            </div>
+                        )}
+
+                        {tab === 'content' && (
+                            <div className="max-w-2xl mx-auto bg-white p-6 rounded-xl shadow space-y-4 border border-gray-100">
+                                <h3 className="font-bold text-xl mb-4 text-gray-800">تعديل نصوص الموقع</h3>
+                                <div><label className="text-sm font-bold text-gray-700 mb-1 block">العنوان الرئيسي</label><input className="w-full border p-3 rounded-lg" value={data.content.heroTitle} onChange={e => setData({...data, content: {...data.content, heroTitle: e.target.value}})} /></div>
+                                <div><label className="text-sm font-bold text-gray-700 mb-1 block">العنوان الفرعي</label><input className="w-full border p-3 rounded-lg" value={data.content.heroSubtitle} onChange={e => setData({...data, content: {...data.content, heroSubtitle: e.target.value}})} /></div>
+                                <div><label className="text-sm font-bold text-gray-700 mb-1 block">نص "من أنا"</label><textarea rows={5} className="w-full border p-3 rounded-lg" value={data.content.aboutText} onChange={e => setData({...data, content: {...data.content, aboutText: e.target.value}})} /></div>
+                                <div><label className="text-sm font-bold text-gray-700 mb-1 block">البريد الإلكتروني</label><input className="w-full border p-3 rounded-lg dir-ltr text-right" value={data.content.contactEmail} onChange={e => setData({...data, content: {...data.content, contactEmail: e.target.value}})} /></div>
+                                <div><label className="text-sm font-bold text-gray-700 mb-1 block">رقم الهاتف</label><input className="w-full border p-3 rounded-lg dir-ltr text-right" value={data.content.contactPhone} onChange={e => setData({...data, content: {...data.content, contactPhone: e.target.value}})} /></div>
+                            </div>
+                        )}
+
+                        {tab === 'messages' && (
+                             <div className="max-w-3xl mx-auto space-y-4">
+                                <h3 className="font-bold text-xl mb-4 text-gray-800">الرسائل الواردة</h3>
+                                {data.messages.map((m, i) => (
+                                    <div key={i} className="bg-white p-5 rounded-xl shadow-sm border-r-4 border-indigo-500">
+                                        <div className="flex justify-between font-bold text-gray-800 mb-1"><span>{m.name}</span> <span className="text-xs text-gray-400 font-normal">{new Date(m.date).toLocaleDateString('ar-SA')}</span></div>
+                                        <div className="text-indigo-600 text-sm mb-3 dir-ltr text-right">{m.email}</div>
+                                        <p className="bg-gray-50 p-3 rounded-lg text-gray-700 leading-relaxed text-sm">{m.content}</p>
+                                    </div>
+                                ))}
+                                {data.messages.length === 0 && <p className="text-center text-gray-500 py-10 bg-white rounded-xl">لا توجد رسائل</p>}
+                             </div>
+                        )}
+
+                        {tab === 'settings' && (
+                            <div className="max-w-2xl mx-auto bg-white p-6 rounded-xl shadow border border-gray-100">
+                                <div className="flex items-center gap-3 mb-6 pb-4 border-b">
+                                    <Icon name="Github" size={32} />
+                                    <div>
+                                        <h3 className="font-bold text-xl text-gray-800">إعدادات GitHub</h3>
+                                        <p className="text-xs text-gray-500">لتمكين الحفظ التلقائي للموقع</p>
+                                    </div>
+                                </div>
+                                
+                                <div className="space-y-4">
+                                    <div className="bg-blue-50 text-blue-800 p-4 rounded-lg text-sm mb-4">
+                                        يسمح هذا الربط للموقع بتحديث نفسه تلقائياً عند الضغط على زر "حفظ التغييرات". <br/>
+                                        <strong>لن يتم تخزين التوكن في كود الموقع للعامة، بل في متصفحك فقط.</strong>
+                                    </div>
+
+                                    <div>
+                                        <label className="text-sm font-bold text-gray-700 mb-1 block">GitHub Username (اسم المستخدم)</label>
+                                        <input className="w-full border p-3 rounded-lg dir-ltr" placeholder="e.g. yourname" value={config.owner} onChange={e => setConfig({...config, owner: e.target.value})} />
+                                    </div>
+                                    <div>
+                                        <label className="text-sm font-bold text-gray-700 mb-1 block">Repository Name (اسم المستودع)</label>
+                                        <input className="w-full border p-3 rounded-lg dir-ltr" placeholder="e.g. my-portfolio" value={config.repo} onChange={e => setConfig({...config, repo: e.target.value})} />
+                                    </div>
+                                    <div>
+                                        <label className="text-sm font-bold text-gray-700 mb-1 block">Personal Access Token (رمز الدخول)</label>
+                                        <input type="password" className="w-full border p-3 rounded-lg dir-ltr" placeholder="ghp_xxxxxxxxxxxx" value={config.token} onChange={e => setConfig({...config, token: e.target.value})} />
+                                        <p className="text-xs text-gray-500 mt-1">يجب أن يكون لدى التوكن صلاحية (Scope) للـ <code>repo</code>.</p>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </main>
+                </div>
+            );
+        };
+
+        const Login = ({ onLogin }) => {
+            const [pass, setPass] = useState('');
+            return (
+                <div className="min-h-screen bg-gray-100 flex items-center justify-center p-4">
+                    <form onSubmit={e => { e.preventDefault(); onLogin(pass); }} className="bg-white p-8 rounded-xl shadow-xl w-full max-w-sm text-center">
+                        <div className="w-16 h-16 bg-indigo-100 rounded-full flex items-center justify-center mx-auto mb-6 text-indigo-600"><Icon name="Lock" size={32} /></div>
+                        <h2 className="text-2xl font-bold mb-2">لوحة التحكم</h2>
+                        <p className="text-gray-500 mb-6 text-sm">أدخل كلمة المرور للمتابعة</p>
+                        <input type="password" placeholder="admin123" className="w-full border p-3 rounded-lg mb-4 text-center focus:border-indigo-500 outline-none" value={pass} onChange={e => setPass(e.target.value)} />
+                        <button className="w-full bg-indigo-600 hover:bg-indigo-700 transition text-white py-3 rounded-lg font-bold">دخول</button>
+                    </form>
+                </div>
+            );
+        };
+
+        // --- Main App Logic ---
+        const App = () => {
+            // 1. Initial State Load
+            // Priority: LocalStorage (Draft) -> HTML Script (Production) -> Empty
+            const getInitialData = () => {
+                const draft = localStorage.getItem('site_draft');
+                if (draft) {
+                    try { return JSON.parse(draft); } catch (e) { console.error(e); }
+                }
+                return window.SITE_DATA;
+            };
+
+            const [data, setData] = useState(getInitialData);
+            const [auth, setAuth] = useState(false);
+            const [isSaving, setIsSaving] = useState(false);
+
+            // 2. Auto-Save Draft to LocalStorage
+            useEffect(() => {
+                if (auth) { // Only save draft if logged in
+                    localStorage.setItem('site_draft', JSON.stringify(data));
+                }
+            }, [data, auth]);
+
+            const handleLogin = (pass) => {
+                if(pass === 'admin123') setAuth(true);
+                else alert('كلمة المرور غير صحيحة');
+            };
+
+            // 3. GitHub Publish Logic
+            const publishToGitHub = async (token) => {
+                if (!data.githubConfig.owner || !data.githubConfig.repo || !token) {
+                    alert('خطأ: يرجى إدخال معلومات GitHub (اسم المستخدم، المستودع، والتوكن) في تبويب الإعدادات أولاً.');
+                    return;
+                }
+
+                setIsSaving(true);
+                try {
+                    const { owner, repo } = data.githubConfig;
+                    const path = 'index.html';
+                    const apiUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${path}`;
+
+                    // A. Get current file SHA (needed for update)
+                    const getRes = await fetch(apiUrl, {
+                        headers: { 'Authorization': `token ${token}` }
+                    });
+                    
+                    let sha = null;
+                    if (getRes.ok) {
+                        const json = await getRes.json();
+                        sha = json.sha;
+                    } else if (getRes.status !== 404) {
+                        throw new Error('فشل الاتصال بـ GitHub. تأكد من صحة البيانات.');
+                    }
+
+                    // B. Prepare Content
+                    // Clone structure
+                    const docClone = document.documentElement.cloneNode(true);
+                    docClone.querySelector('#root').innerHTML = ''; // Clear React Mount
+                    
+                    // Clean data for public (remove sensitive/draft info if needed, though here we keep it simple)
+                    const cleanData = { ...data };
+                    // IMPORTANT: Do NOT save the token into the public HTML file
+                    cleanData.githubConfig.token = ""; 
+
+                    docClone.querySelector('#initial-data').textContent = `window.SITE_DATA = ${JSON.stringify(cleanData)};`;
+                    
+                    const newHtmlContent = '<!DOCTYPE html>\n' + docClone.outerHTML;
+                    const base64Content = utf8_to_b64(newHtmlContent);
+
+                    // C. Upload (PUT)
+                    const putRes = await fetch(apiUrl, {
+                        method: 'PUT',
+                        headers: {
+                            'Authorization': `token ${token}`,
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({
+                            message: `Update site content - ${new Date().toLocaleDateString()}`,
+                            content: base64Content,
+                            sha: sha
+                        })
+                    });
+
+                    if (putRes.ok) {
+                        alert('✅ تم الحفظ بنجاح! \nسيتم تحديث موقعك خلال دقيقة واحدة تقريباً.');
+                        localStorage.removeItem('site_draft'); // Clear draft on success
+                    } else {
+                        const err = await putRes.json();
+                        throw new Error(`Error: ${err.message}`);
+                    }
+
+                } catch (error) {
+                    console.error(error);
+                    alert(`حدث خطأ أثناء الحفظ: \n${error.message}\n\nتأكد من أن التوكن (Token) لديه صلاحيات الكتابة (Repo scope).`);
+                    
+                    // Fallback: Download file
+                    if(confirm("فشل الحفظ التلقائي. هل تريد تحميل ملف index.html ورفعه يدوياً؟")) {
+                         downloadFallback();
+                    }
+                } finally {
+                    setIsSaving(false);
+                }
+            };
+
+            const downloadFallback = () => {
+                const docClone = document.documentElement.cloneNode(true);
+                docClone.querySelector('#root').innerHTML = '';
+                const cleanData = { ...data }; 
+                cleanData.githubConfig.token = ""; 
+                docClone.querySelector('#initial-data').textContent = `window.SITE_DATA = ${JSON.stringify(cleanData)};`;
+                const finalHtml = '<!DOCTYPE html>\n' + docClone.outerHTML;
+                const blob = new Blob([finalHtml], { type: 'text/html' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'index.html';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+            }
+
+            return (
+                <HashRouter>
+                    <Routes>
+                        <Route path="/" element={
+                            <PublicView 
+                                data={data} 
+                                onSendMessage={msg => setData(prev => ({ ...prev, messages: [{ ...msg, date: new Date().toISOString() }, ...prev.messages] }))} 
+                            />
+                        } />
+                        <Route path="/login" element={auth ? <Navigate to="/admin" /> : <Login onLogin={handleLogin} />} />
+                        <Route path="/admin" element={auth ? <AdminPanel data={data} setData={setData} onLogout={() => setAuth(false)} onSaveSite={publishToGitHub} isSaving={isSaving} /> : <Navigate to="/login" />} />
+                    </Routes>
+                </HashRouter>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+<script type="module" src="/index.tsx"></script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+// This file is no longer used. Component moved to index.html.
